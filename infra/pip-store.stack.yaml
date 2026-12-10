@@ -25,5 +25,5 @@ spec:
         tags:
           pip: pass4
           pipRider: R1
-          rev: A-neg-213717
+          rev: A-cancel-224123
         targetSpokeName: test-spoke

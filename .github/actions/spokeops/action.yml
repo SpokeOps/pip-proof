@@ -1,0 +1,364 @@
+name: SpokeOps
+description: Run a SpokeOps operation (deploy, redeploy, release, rollback, migrate, stack deploy, stack plan and apply, stack read, preview environments, removal requests, wait, cancel, outputs) from a workflow.
+author: SpokeOps
+branding:
+  icon: upload-cloud
+  color: blue
+
+# Every input reaches the CLI through env: and is read there as INPUT_<NAME>.
+# No input is ever written into the run: line, so a branch name or a pull request
+# title cannot become shell code.
+#
+# The step fails on any exit code that is not 0. The exit codes:
+#   0 applied, destroyed or released, or the request was accepted without waiting
+#   1 CLI or contract error        2 usage error
+#   3 sign-in or access refused    4 request refused
+#   5 service unavailable after retries, or an apply's resource still busy when the time ran out
+#   10 run failed     12 held by SpokeOps     13 health check failed
+#   11 canceled, or the job was canceled: the CLI then asks SpokeOps to cancel the run it started
+#   14 rejected (a change rejected, or a plan sent back)
+#   15 expired (nobody approved before the approval window closed)
+#   16 rolled back: the new image failed its health check and SpokeOps put the one before it back
+#   17 released, but SpokeOps could not check its health (allow-unverified keeps 0)
+#   20 awaiting approval   21 preflight blocked   22 change required
+#   30 timed out while still in progress
+#   40 41 42 a plan's detailed exit codes, on by default: 40 changes that apply on their own,
+#   41 changes that wait for a person, 42 an apply that would be refused now (0 means no changes).
+#   A plan step stays green on 40 and 41 unless allow-exit-codes is set; the exit-code output keeps them.
+# Use allow-exit-codes to treat other codes as success, for example "4" on a preview close that may find no preview.
+
+inputs:
+  command:
+    required: true
+    description: "deploy | redeploy | stack-deploy | run-wait | proposal-wait | cascade-wait | outputs | cancel-run | release | release-promote | release-rollback | release-retry | migrate | migration-wait | plan | apply | stack-export | stack-get | preview-up | preview-close | environment-promote | destroy-request | request-ack. A pipeline can't destroy or approve: destroy-request asks for a removal, and a person decides."
+  workspace:
+    required: false
+    description: "Workspace id. Falls back to the SPOKEOPS_WORKSPACE environment variable."
+  blueprint:
+    required: false
+    description: "Blueprint id (deploy)."
+  instance:
+    required: false
+    description: "deploy: the instance name. redeploy, outputs, release, release-promote, release-rollback, release-retry, environment-promote, migrate and destroy-request: the instance id. stack-export: an instance id, to write its instance file instead of a stack file."
+  environment:
+    required: false
+    description: "Environment for a deploy, such as dev or test. environment-promote: the environment to promote into, such as staging."
+  spoke:
+    required: false
+    description: "Target spoke inventory id (deploy, stack-deploy, environment-promote). For preview-up, stack-export, stack-get and destroy-request, the spoke's name or inventory id."
+  inputs:
+    required: false
+    description: "Blueprint inputs, one key=value per line."
+  inputs-file:
+    required: false
+    description: "Path to a JSON file of blueprint inputs."
+  advanced-variables:
+    required: false
+    description: "Module variables the blueprint form does not show, one NAME=JSON per line."
+  wait:
+    required: false
+    default: "true"
+    description: "Wait for the outcome before the step ends."
+  wait-through-approval:
+    required: false
+    default: "false"
+    description: "Keep waiting while a person approves the plan or change."
+  timeout-minutes:
+    required: false
+    default: "60"
+    description: "Total minutes to wait."
+  propose-if-required:
+    required: false
+    default: "false"
+    description: "Open a change for approval when policy requires one, instead of failing."
+  idempotency-key:
+    required: false
+    description: "Use this key instead of the one derived from the run, attempt and step."
+  allow-exit-codes:
+    required: false
+    default: ""
+    description: "Exit codes to treat as success, for example '4' on a preview close that may find no preview. On plan, empty means 40 and 41 stay green."
+  auth:
+    required: false
+    default: "github-oidc"
+    description: "github-oidc, token, client-assertion or az."
+  client-id:
+    required: false
+    description: "Application (client) id of the pipeline identity. Falls back to SPOKEOPS_CLIENT_ID."
+  tenant-id:
+    required: false
+    description: "Directory (tenant) id. Falls back to SPOKEOPS_TENANT_ID."
+  identity:
+    required: false
+    description: "Registration id SpokeOps showed for this pipeline identity. Falls back to SPOKEOPS_IDENTITY."
+  api-base:
+    required: false
+    default: "https://api.spokeops.cloud"
+    description: "SpokeOps API address."
+  args:
+    required: false
+    default: ""
+    description: "Extra CLI arguments, split like a shell line but never run by a shell."
+  id:
+    required: false
+    description: "Run, change, cascade or migration id (run-wait, proposal-wait, cascade-wait, migration-wait, cancel-run, request-ack)."
+  stack-set:
+    required: false
+    description: "Solution id: the curated Solution to deploy (stack-deploy). preview-up: give this or stack-file."
+  base-name:
+    required: false
+    description: "Base name for the stack (stack-deploy, stack-export, stack-get, destroy-request with spoke)."
+  image:
+    required: false
+    description: "The image, by digest, like registry.example/orders@sha256:... (release; leave it out when swap is true or a package is given). For migrate, your own migration image."
+  traffic:
+    required: false
+    description: "release: all (go live, the default) or hold (keep production where it is)."
+  label:
+    required: false
+    description: "release with traffic hold: a name for the held release."
+  release-id:
+    required: false
+    description: "The release id, which is the run id the release returned (release-promote, release-retry). release-rollback: the release to roll back; empty means the instance's newest."
+  commit:
+    required: false
+    description: "migrate: the commit whose SQL SpokeOps runs. Give this or image."
+  migration-command:
+    required: false
+    description: "migrate with image, or release with migrate-image: the command to run, one part per line."
+  migration-args:
+    required: false
+    description: "migrate with image, or release with migrate-image: the arguments, one per line."
+  migration-env:
+    required: false
+    description: "migrate with image, or release with migrate-image: non-secret environment values, one KEY=value per line."
+  timeout-seconds:
+    required: false
+    description: "migrate, or release with a migration: how many seconds the migration may run."
+  migrate-commit:
+    required: false
+    description: "release with an image: run the SQL at this commit first. The image goes live only if the migration finishes. Give this or migrate-image."
+  migrate-image:
+    required: false
+    description: "release with an image: run your own migration image first (migration-command, migration-args, migration-env and timeout-seconds describe it)."
+  package-url:
+    required: false
+    description: "release to a Function App: the https address of the package. It carries no password or signature; SpokeOps reads it with the app's own identity. Leave image out."
+  package-sha256:
+    required: false
+    description: "release with package-url: the package's SHA-256, 64 hex characters. The release is refused if the package does not match."
+  commit-status:
+    required: false
+    default: "false"
+    description: "Report the outcome as a status on the commit this job builds (deploy, redeploy, stack-deploy, release, release-rollback, release-retry, apply, migrate, environment-promote, plan, preview-up)."
+  status-context:
+    required: false
+    description: "A short suffix for the status name, after spokeops/<environment>/."
+  require-published:
+    required: false
+    description: "outputs: output names that must be part of the blueprint's published contract, separated by commas or lines."
+  file:
+    required: false
+    description: "plan, apply: the stack file, as a path in the checkout. One per line, or a pattern like infra/*.stack.yaml, for more than one. stack-export: where to write the exported file."
+  base-name-override:
+    required: false
+    description: "plan, apply: use this base name instead of the one in the stack file (one file only)."
+  plan-id:
+    required: false
+    description: "apply: the plan this apply was reviewed against. A changed file or stack is refused. From CLI 1.11.0, auto takes the newest plan of this file's exact bytes for the same base name and spoke. A file's plan lasts 7 days."
+  comment:
+    required: false
+    default: "auto"
+    description: "plan: leave the plan on the pull request. preview-up with wait: leave the preview's address there. preview-close: update that comment as the preview ends. auto (on a pull request build), github or none."
+  summary:
+    required: false
+    default: "auto"
+    description: "plan: auto also shows the plan on the job's summary page. none leaves it out."
+  detailed-exitcode:
+    required: false
+    default: "true"
+    description: "plan: exit 0 for no changes, 40 for changes that apply on their own, 41 for changes that wait for a person, 42 for an apply that would be refused. On by default; 40 and 41 keep the step green unless allow-exit-codes is set."
+  review-plan:
+    required: false
+    default: "false"
+    description: "apply: stop each run at its plan for a person to read."
+  approval-window:
+    required: false
+    description: "deploy, redeploy, stack-deploy, release, release-promote, migrate, apply, preview-up, environment-promote, destroy-request: close the approval this opens after a shorter time than the workspace's, like 90m, 2h or 1d."
+  swap:
+    required: false
+    default: "false"
+    description: "release: move what is on the staging slot into production (Web App, Function App). Leave image out."
+  preview-key:
+    required: false
+    description: "preview-up, preview-close: the preview's key, like pr-123. The default is pr-<number> of the pull request."
+  stack-file:
+    required: false
+    description: "preview-up: a stack file to deploy as the preview (JSON also works). Give this or stack-set."
+  ttl:
+    required: false
+    description: "preview-up: how long the preview lives after its last update, like 48h or 2d."
+  follow-logs:
+    required: false
+    default: "false"
+    description: "Print each run's events and Terraform's own output in the job log while the step waits, in a group per step."
+  strict:
+    required: false
+    default: "false"
+    description: "Exit 13 when an applied run carries cautions, or when a plan could not cover every change."
+  images:
+    required: false
+    description: "preview-up: the image each member role runs, one role=image per line (by digest, or by tag). The stack file is left as it is."
+  changed-only:
+    required: false
+    default: "false"
+    description: "plan, apply: only the files this change touched. A pull request is read against its target branch, a push against the commit before it."
+  allow-unverified:
+    required: false
+    default: "false"
+    description: "release, release-promote, release-rollback, release-retry: exit 0, not 17, when the release went through but SpokeOps could not check its health."
+  health-timeout:
+    required: false
+    description: "release, release-rollback: how many seconds the new revision may take to answer as healthy (30 to 1800)."
+  rollback-to:
+    required: false
+    description: "release-rollback: go back to the image of this earlier release, by its release id, instead of the one served before."
+
+outputs:
+  exit-code:
+    description: "The CLI exit code."
+    value: ${{ steps.run.outputs.exit-code }}
+  result:
+    description: "applied, destroyed, released, failed, canceled, held, health_check_failed, rolled_back, rejected, expired, awaiting_approval or preflight_blocked."
+    value: ${{ steps.run.outputs.result }}
+  code:
+    description: "The stable outcome code, or the error code."
+    value: ${{ steps.run.outputs.code }}
+  deployment-id:
+    description: "The run id."
+    value: ${{ steps.run.outputs.deployment-id }}
+  proposal-id:
+    description: "The change id, when a change was opened."
+    value: ${{ steps.run.outputs.proposal-id }}
+  cascade-id:
+    description: "The cascade id of a stack deploy."
+    value: ${{ steps.run.outputs.cascade-id }}
+  migration-id:
+    description: "The migration id, when a migration was requested."
+    value: ${{ steps.run.outputs.migration-id }}
+  outcome-json:
+    description: "The outcome object as JSON."
+    value: ${{ steps.run.outputs.outcome-json }}
+  outputs-json:
+    description: "The instance outputs as JSON (outputs command)."
+    value: ${{ steps.run.outputs.outputs-json }}
+  plan-id:
+    description: "The plan id (plan)."
+    value: ${{ steps.run.outputs.plan-id }}
+  plan-json:
+    description: "The plan as JSON: counts, what it needs to apply, and each change by name and kind, never by value (plan)."
+    value: ${{ steps.run.outputs.plan-json }}
+  apply-needs:
+    description: "What an apply of the plan needs: nothing, approval, second_approver, org_admin or plan_approval (plan)."
+    value: ${{ steps.run.outputs.apply-needs }}
+  changes:
+    description: "How many changes the plan or the apply holds (plan, apply)."
+    value: ${{ steps.run.outputs.changes }}
+  stack-json:
+    description: "The deployed stack as JSON: members, inputs by name (never secret values), and the sha of its export (stack-get)."
+    value: ${{ steps.run.outputs.stack-json }}
+  rolled-back:
+    description: "true when SpokeOps put the image before the release back after a failed health check (release commands)."
+    value: ${{ steps.run.outputs.rolled-back }}
+  health:
+    description: "verified, unverified or failed: what the release's health check came to (release commands)."
+    value: ${{ steps.run.outputs.health }}
+  preview-url:
+    description: "The first address the live preview's members publish (preview-up with wait)."
+    value: ${{ steps.run.outputs.preview-url }}
+  preview-json:
+    description: "The preview as JSON (preview-up)."
+    value: ${{ steps.run.outputs.preview-json }}
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        # BEGIN GENERATED INPUTS by daas/api/scripts/gen_v1_clients.py from ACTION_INPUTS in daas/cli/spokeops/spokeops.py; do not edit by hand.
+        INPUT_COMMAND: ${{ inputs.command }}
+        INPUT_WORKSPACE: ${{ inputs.workspace }}
+        INPUT_BLUEPRINT: ${{ inputs.blueprint }}
+        INPUT_INSTANCE: ${{ inputs.instance }}
+        INPUT_ENVIRONMENT: ${{ inputs.environment }}
+        INPUT_SPOKE: ${{ inputs.spoke }}
+        INPUT_INPUTS: ${{ inputs.inputs }}
+        INPUT_INPUTS_FILE: ${{ inputs.inputs-file }}
+        INPUT_ADVANCED_VARIABLES: ${{ inputs.advanced-variables }}
+        INPUT_WAIT: ${{ inputs.wait }}
+        INPUT_WAIT_THROUGH_APPROVAL: ${{ inputs.wait-through-approval }}
+        INPUT_TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
+        INPUT_PROPOSE_IF_REQUIRED: ${{ inputs.propose-if-required }}
+        INPUT_IDEMPOTENCY_KEY: ${{ inputs.idempotency-key }}
+        INPUT_ALLOW_EXIT_CODES: ${{ inputs.allow-exit-codes }}
+        INPUT_AUTH: ${{ inputs.auth }}
+        INPUT_CLIENT_ID: ${{ inputs.client-id }}
+        INPUT_TENANT_ID: ${{ inputs.tenant-id }}
+        INPUT_IDENTITY: ${{ inputs.identity }}
+        INPUT_API_BASE: ${{ inputs.api-base }}
+        INPUT_ARGS: ${{ inputs.args }}
+        INPUT_ID: ${{ inputs.id }}
+        INPUT_STACK_SET: ${{ inputs.stack-set }}
+        INPUT_BASE_NAME: ${{ inputs.base-name }}
+        INPUT_IMAGE: ${{ inputs.image }}
+        INPUT_TRAFFIC: ${{ inputs.traffic }}
+        INPUT_LABEL: ${{ inputs.label }}
+        INPUT_RELEASE_ID: ${{ inputs.release-id }}
+        INPUT_COMMIT: ${{ inputs.commit }}
+        INPUT_MIGRATION_COMMAND: ${{ inputs.migration-command }}
+        INPUT_MIGRATION_ARGS: ${{ inputs.migration-args }}
+        INPUT_MIGRATION_ENV: ${{ inputs.migration-env }}
+        INPUT_TIMEOUT_SECONDS: ${{ inputs.timeout-seconds }}
+        INPUT_COMMIT_STATUS: ${{ inputs.commit-status }}
+        INPUT_STATUS_CONTEXT: ${{ inputs.status-context }}
+        INPUT_REQUIRE_PUBLISHED: ${{ inputs.require-published }}
+        INPUT_FILE: ${{ inputs.file }}
+        INPUT_BASE_NAME_OVERRIDE: ${{ inputs.base-name-override }}
+        INPUT_PLAN_ID: ${{ inputs.plan-id }}
+        INPUT_COMMENT: ${{ inputs.comment }}
+        INPUT_SUMMARY: ${{ inputs.summary }}
+        INPUT_DETAILED_EXITCODE: ${{ inputs.detailed-exitcode }}
+        INPUT_REVIEW_PLAN: ${{ inputs.review-plan }}
+        INPUT_APPROVAL_WINDOW: ${{ inputs.approval-window }}
+        INPUT_SWAP: ${{ inputs.swap }}
+        INPUT_PREVIEW_KEY: ${{ inputs.preview-key }}
+        INPUT_STACK_FILE: ${{ inputs.stack-file }}
+        INPUT_TTL: ${{ inputs.ttl }}
+        INPUT_MIGRATE_COMMIT: ${{ inputs.migrate-commit }}
+        INPUT_MIGRATE_IMAGE: ${{ inputs.migrate-image }}
+        INPUT_PACKAGE_URL: ${{ inputs.package-url }}
+        INPUT_PACKAGE_SHA256: ${{ inputs.package-sha256 }}
+        INPUT_FOLLOW_LOGS: ${{ inputs.follow-logs }}
+        INPUT_STRICT: ${{ inputs.strict }}
+        INPUT_IMAGES: ${{ inputs.images }}
+        INPUT_CHANGED_ONLY: ${{ inputs.changed-only }}
+        INPUT_ALLOW_UNVERIFIED: ${{ inputs.allow-unverified }}
+        INPUT_HEALTH_TIMEOUT: ${{ inputs.health-timeout }}
+        INPUT_ROLLBACK_TO: ${{ inputs.rollback-to }}
+        # END GENERATED INPUTS
+        # The CLI release this Action runs, and the sha256 of its binary for each platform. A
+        # release fills them; an empty value is a platform that release did not build.
+        SPOKEOPS_CLI_VERSION: "REPLACE-AT-RELEASE"
+        SPOKEOPS_SHA256_LINUX_AMD64: "REPLACE-AT-RELEASE"
+        SPOKEOPS_SHA256_LINUX_ARM64: "REPLACE-AT-RELEASE"
+        SPOKEOPS_SHA256_DARWIN_ARM64: "REPLACE-AT-RELEASE"
+        SPOKEOPS_SHA256_DARWIN_AMD64: "REPLACE-AT-RELEASE"
+        SPOKEOPS_SHA256_WINDOWS_AMD64: "REPLACE-AT-RELEASE"
+      # Download the CLI binary for this runner, check its sha256, then run it. Set
+      # SPOKEOPS_DOWNLOAD_BASE to an https folder that mirrors the release to download from there.
+      run: |
+        set -euo pipefail
+        # Phase A rehearsal (pcb L1): the tree's CLI beside this file, in place of the released binary.
+        exec python3 "$ACTION_PATH/spokeops.py" --github-output action-run

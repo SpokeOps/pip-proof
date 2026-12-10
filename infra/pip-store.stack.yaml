@@ -26,3 +26,10 @@ spec:
           pip: pass4
           pipRider: R1
         targetSpokeName: test-spoke
+    - role: zone2
+      blueprintId: bp-dns-zone
+      config:
+        location: centralus
+        tags:
+          pip: pass4
+          pipRider: R1

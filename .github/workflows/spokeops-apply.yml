@@ -1,0 +1,26 @@
+on:
+  push:
+    branches: [main]
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: spokeops-apply-infra/pip-store.stack.yaml
+      cancel-in-progress: false
+    permissions: { id-token: write, contents: read }
+    environment: production
+    env:
+      SPOKEOPS_CLIENT_ID: 995ff599-170d-4f2f-b967-6d36b71794b6
+      SPOKEOPS_TENANT_ID: ac18e8e8-a024-4f49-aae3-99a63fafa397
+      SPOKEOPS_IDENTITY: 99f42ddd-cbfb-4fa0-931f-52cfab7f0825
+      SPOKEOPS_SCOPE: api://1df7bfbd-b74a-45a8-bad9-d7690d0380a7/.default
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: ./.github/actions/spokeops
+        with:
+          command: apply
+          workspace: 753ae076-bde8-4e0e-a099-5a3c83821ba2
+          file: infra/pip-store.stack.yaml
+          plan-id: auto
+          propose-if-required: "true"
+          follow-logs: "true"

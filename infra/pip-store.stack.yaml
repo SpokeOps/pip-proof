@@ -1,0 +1,28 @@
+# yaml-language-server: $schema=https://api.spokeops.cloud/api/v1/stack-file/schema
+apiVersion: spokeops.cloud/v1
+kind: Stack
+metadata:
+  baseName: pipst
+spec:
+  spoke: 4b25ea91-dd42-4a6f-b1f3-7f8b65bff7f0
+  customSet:
+    name: Untitled design
+    members:
+    - role: store
+      blueprintId: bp-storage-account
+      variant: standard
+      config:
+        account_replication_type: LRS
+        container_soft_delete_retention_days: 14
+        environment: dev
+        private_dns_mode: use_spoke_zones
+        private_endpoint_dns_external: false
+        resource_names:
+          storage-account: stpipstfb8501d08c395
+          storage-account-dr: stpipstfb8501d08c395dr
+        soft_delete_retention_days: 14
+        spoke_resource_group_name: rg-spoke
+        tags:
+          pip: pass4
+          pipRider: R1
+        targetSpokeName: test-spoke

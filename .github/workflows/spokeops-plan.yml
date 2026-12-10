@@ -1,0 +1,22 @@
+on: pull_request
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    permissions: { id-token: write, contents: read, pull-requests: write }
+    env:
+      SPOKEOPS_CLIENT_ID: 995ff599-170d-4f2f-b967-6d36b71794b6
+      SPOKEOPS_TENANT_ID: ac18e8e8-a024-4f49-aae3-99a63fafa397
+      SPOKEOPS_IDENTITY: 738c4c31-20d7-46b5-8ee6-0db901bb3879
+      SPOKEOPS_SCOPE: api://1df7bfbd-b74a-45a8-bad9-d7690d0380a7/.default
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: ./.github/actions/spokeops
+        with:
+          command: plan
+          workspace: 753ae076-bde8-4e0e-a099-5a3c83821ba2
+          file: infra/pip-store.stack.yaml
+          detailed-exitcode: "true"
+          allow-exit-codes: "40,41"
+          strict: "true"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
